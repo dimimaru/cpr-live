@@ -1509,7 +1509,7 @@ function render() {
     pauseTotal:timeText(clock.pauseMs),room
   };
   // Send a compact display snapshot to the ESP receiver once per second.
-  if (!tvMode && connected && channel && Date.now() - espLastPublish >= 1000) {
+  if (connected && channel && Date.now() - espLastPublish >= 1000) {
     espLastPublish = Date.now();
     void channel.send({type:"broadcast",event:"esp-state",payload:{
       room,revision:chronological().at(-1)?.ts||0,phase:values.phase,rhythm:values.rhythm,
