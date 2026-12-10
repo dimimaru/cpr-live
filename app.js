@@ -1482,6 +1482,39 @@ function timelineWithCycles(entries){
     return item;
   });
 }
+
+function espRemoteControls(s,clock) {
+  const rhythmAssessment=s.phase==="paused" && ["cycle","rhythm"].includes(s.pauseReason);
+  const choosing=["running","paused"].includes(s.phase) && s.rhythm==="—" && !s.ecgPending;
+  const flow=s.shockFlow;
+  const stage=s.phase==="rosc"?"reArrest":s.phase==="standby"?"start":
+    flow==="decision"?"decision":flow==="charging"?"charging":
+    flow==="readyShock"?"shock":flow==="postShock"?"resume":
+    rhythmAssessment?(s.pauseRhythmRecorded?"resume":"rhythm"):choosing?"rhythm":"normal";
+  let mask=0;
+  const add=(bit,allowed=true)=>{if(allowed)mask|=1<<bit;};
+  const available=(type,value)=>!pendingActions.has(type)&&actionCooldownRemaining(s,type,Date.now(),value)<=0;
+  if(stage==="start" || stage==="reArrest")add(0,available("start"));
+  if(stage==="rhythm"){
+    add(14,available("rhythm"));add(15,available("rhythm"));add(16,available("rhythm"));add(17,available("rhythm"));
+    add(3,available("rosc"));add(10,!s.leadsAttached&&s.phase==="paused"&&available("leadWait"));
+  }
+  if(stage==="decision")add(4,available("charge"));
+  if(stage==="decision" || stage==="charging")add(5,available("clear"));
+  if(["decision","charging","shock"].includes(stage))add(6,!pendingShock&&SHOCKABLE_RHYTHMS.has(s.rhythm)&&s.lastRhythmEventId!==s.lastShockRhythmEventId&&available("shock"));
+  if(stage==="resume")add(12,available("resume"));
+  if(stage==="normal"){
+    add(1,(s.phase==="running" || (s.phase==="paused"&&s.pauseReason==="manual"))&&!flow&&available(s.phase==="paused"?"resume":"pause"));
+    const medication=nextMedication(s,clock);
+    add(7,medication==="epi"&&available("epi"));
+    add(9,medication==="amio"&&available("amio"));
+    add(8,!s.advancedAirway&&available("etTube"));
+    add(18,s.advancedAirway&&available("etco2"));
+  }
+  add(11,s.phase!=="standby"&&available("reset"));
+  return {mask,stage,amioDose:amiodaroneStatus(s).dose||300};
+}
+
 let espLastPublish = 0;
 function render() {
   const s=computeState();
@@ -1512,7 +1545,7 @@ function render() {
   if (connected && channel && Date.now() - espLastPublish >= 1000) {
     espLastPublish = Date.now();
     void channel.send({type:"broadcast",event:"esp-state",payload:{
-      room,revision:chronological().at(-1)?.ts||0,phase:values.phase,rhythm:values.rhythm,
+      room,...espRemoteControls(s,clock),revision:chronological().at(-1)?.ts||0,phase:values.phase,rhythm:values.rhythm,
       cycleMs:currentCycle,totalMs:clock.totalMs,epiMs:clock.epiMs,
       shock:s.shock,epi:s.epi,co2:s.etco2===null?-1:s.etco2,
       active:["running","paused"].includes(s.phase),epiGiven:s.lastEpiAt!==null
