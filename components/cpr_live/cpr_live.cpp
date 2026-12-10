@@ -104,6 +104,7 @@ void CPRLive::message(const std::string &data) {
   const double revision=p["revision"]|0.0;
   if(revision<revision_)return true;
   revision_=revision;
+  if(!p["mask"].is<uint32_t>())return true;
   Snapshot s{};
   strlcpy(s.phase,p["phase"]|"STANDBY",sizeof(s.phase));
   strlcpy(s.rhythm,p["rhythm"]|"-",sizeof(s.rhythm));
