@@ -1482,6 +1482,7 @@ function timelineWithCycles(entries){
     return item;
   });
 }
+let espLastPublish = 0;
 function render() {
   const s=computeState();
   const clock=elapsedFor(s,Date.now());
@@ -1507,6 +1508,16 @@ function render() {
     pauseCurrent:s.phase==="rosc" || s.phase==="standby"?"—":(clock.currentPauseMs/1000).toFixed(1)+" s",
     pauseTotal:timeText(clock.pauseMs),room
   };
+  // Send a compact display snapshot to the ESP receiver once per second.
+  if (!tvMode && connected && channel && Date.now() - espLastPublish >= 1000) {
+    espLastPublish = Date.now();
+    void channel.send({type:"broadcast",event:"esp-state",payload:{
+      room,phase:values.phase,rhythm:values.rhythm,
+      cycleMs:currentCycle,totalMs:clock.totalMs,epiMs:clock.epiMs,
+      shock:s.shock,epi:s.epi,co2:s.etco2===null?-1:s.etco2,
+      active:["running","paused"].includes(s.phase),epiGiven:s.lastEpiAt!==null
+    }}).catch(err=>console.warn("ESP display snapshot",err));
+  }
   for (const [key,val] of Object.entries(values)) {
     document.querySelectorAll('[data-bind="'+key+'"]').forEach(n=>{
       if (n.textContent!==String(val)) n.textContent=val;

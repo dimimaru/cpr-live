@@ -1,0 +1,34 @@
+#pragma once
+#include "esphome/core/component.h"
+#include "esp_websocket_client.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include <string>
+namespace esphome { namespace cpr_live {
+struct Snapshot {
+  char phase[24], rhythm[40], room[48];
+  int cycle_ms, total_ms, epi_ms, shock, epi;
+  float co2;
+  bool active, epi_given;
+};
+class CPRLive : public Component {
+ public:
+  void set_url(std::string v) { url_=v; }
+  void set_key(std::string v) { key_=v; }
+  void set_room(std::string v) { room_=v; }
+  void setup() override;
+  void loop() override;
+  bool fresh() const { return received_ && millis()-received_at_<5000; }
+  const Snapshot &state() const { return state_; }
+  uint32_t age() const { return millis()-received_at_; }
+ protected:
+  static void event(void*,esp_event_base_t,int32_t,void*);
+  void message(const std::string&);
+  std::string url_,key_,room_,uri_,frame_;
+  esp_websocket_client_handle_t client_{nullptr};
+  QueueHandle_t queue_{nullptr};
+  Snapshot state_{};
+  bool received_{false};
+  uint32_t received_at_{0}, heartbeat_at_{0};
+};
+}}
