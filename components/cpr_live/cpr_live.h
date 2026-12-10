@@ -10,6 +10,8 @@ struct Snapshot {
   int cycle_ms, total_ms, epi_ms, shock, epi;
   float co2;
   bool active, epi_given;
+  uint32_t controls;
+  int amio_dose;
 };
 class CPRLive : public Component {
  public:

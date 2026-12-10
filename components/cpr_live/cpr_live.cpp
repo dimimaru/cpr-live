@@ -20,6 +20,11 @@ bool CPRLive::send_action(const std::string &type, const std::string &value) {
  const int64_t stamp=int64_t(tv.tv_sec)*1000+tv.tv_usec/1000;
  const auto seq=++sequence_;
  std::string action=type;
+ std::string command_value=value;
+ if(action=="amio_next"){action="amio";command_value=std::to_string(state_.amio_dose);}
+ const std::pair<const char*,int> allowed[]={{"start",0},{"pause_resume",1},{"rosc",3},{"charge",4},{"clear",5},{"shock",6},{"epi",7},{"etTube",8},{"amio_next",9},{"leadWait",10},{"reset",11},{"resume",12},{"etco2",18}};
+ for(const auto &item:allowed)if(type==item.first && !(state_.controls&(1U<<item.second)))return false;
+ if(type=="rhythm" && !(state_.controls&(1U<<14)))return false;
  if(action=="pause_resume")action=std::string(state_.phase)=="CPR PAUSED"?"resume":"pause";
  auto packet=json::build_json([&](JsonObject root) {
   root["topic"]="realtime:cpr-demo-"+room_;
@@ -29,7 +34,7 @@ bool CPRLive::send_action(const std::string &type, const std::string &value) {
   auto p=envelope["payload"].to<JsonObject>();
   p["id"]="work-one-"+std::to_string(stamp)+"-"+std::to_string(seq);
   p["type"]=action;p["ts"]=stamp;p["seq"]=seq;
-  if(action=="etco2" || action=="amio") p["value"]=atoi(value.c_str());
+  if(action=="etco2" || action=="amio") p["value"]=atoi(command_value.c_str());
   else if(action=="metro")p["value"]=value=="true";
   else if(value.empty())p["value"]=nullptr;
   else p["value"]=value;
@@ -105,6 +110,7 @@ void CPRLive::message(const std::string &data) {
   strlcpy(s.room,room_.c_str(),sizeof(s.room));
   s.cycle_ms=p["cycleMs"]|0;s.total_ms=p["totalMs"]|0;s.epi_ms=p["epiMs"]|0;
   s.shock=p["shock"]|0;s.epi=p["epi"]|0;s.co2=p["co2"]|-1.0f;
+  s.controls=p["mask"]|0U;s.amio_dose=p["amioDose"]|300;
   s.active=p["active"]|false;s.epi_given=p["epiGiven"]|false;
   if(!received_) ESP_LOGI("cpr_live", "Received CPR display snapshot for room %s", room_.c_str());
   xQueueOverwrite(queue_,&s);
