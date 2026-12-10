@@ -3,8 +3,43 @@
 #include "esphome/components/network/util.h"
 #include "esp_crt_bundle.h"
 #include <cstring>
+#include <sys/time.h>
 #include "esphome/core/log.h"
 namespace esphome { namespace cpr_live {
+
+bool CPRLive::send_action(const std::string &type, const std::string &value) {
+ if(!fresh() || !client_ || !esp_websocket_client_is_connected(client_)) {
+  ESP_LOGW("cpr_live", "Command blocked: live state unavailable");
+  return false;
+ }
+ if(last_action_at_ && millis()-last_action_at_<700)return false;
+ timeval tv{};
+ gettimeofday(&tv,nullptr);
+ if(tv.tv_sec<1700000000) return false;
+ last_action_at_=millis();
+ const int64_t stamp=int64_t(tv.tv_sec)*1000+tv.tv_usec/1000;
+ const auto seq=++sequence_;
+ std::string action=type;
+ if(action=="pause_resume")action=std::string(state_.phase)=="CPR PAUSED"?"resume":"pause";
+ auto packet=json::build_json([&](JsonObject root) {
+  root["topic"]="realtime:cpr-demo-"+room_;
+  root["event"]="broadcast";root["ref"]=std::to_string(seq);
+  auto envelope=root["payload"].to<JsonObject>();
+  envelope["type"]="broadcast";envelope["event"]="cpr-event";
+  auto p=envelope["payload"].to<JsonObject>();
+  p["id"]="work-one-"+std::to_string(stamp)+"-"+std::to_string(seq);
+  p["type"]=action;p["ts"]=stamp;p["seq"]=seq;
+  if(action=="etco2" || action=="amio") p["value"]=atoi(value.c_str());
+  else if(action=="metro")p["value"]=value=="true";
+  else if(value.empty())p["value"]=nullptr;
+  else p["value"]=value;
+ });
+ const int written=esp_websocket_client_send_text(client_,packet.c_str(),packet.size(),pdMS_TO_TICKS(100));
+ const bool sent=written==int(packet.size());
+ ESP_LOGI("cpr_live", "Remote command %s: %s",action.c_str(),sent?"sent":"failed");
+ return sent;
+}
+
 void CPRLive::setup() {
  queue_=xQueueCreate(1,sizeof(Snapshot));
  if (!queue_) { mark_failed(); return; }
