@@ -1512,7 +1512,7 @@ function render() {
   if (!tvMode && connected && channel && Date.now() - espLastPublish >= 1000) {
     espLastPublish = Date.now();
     void channel.send({type:"broadcast",event:"esp-state",payload:{
-      room,phase:values.phase,rhythm:values.rhythm,
+      room,revision:chronological().at(-1)?.ts||0,phase:values.phase,rhythm:values.rhythm,
       cycleMs:currentCycle,totalMs:clock.totalMs,epiMs:clock.epiMs,
       shock:s.shock,epi:s.epi,co2:s.etco2===null?-1:s.etco2,
       active:["running","paused"].includes(s.phase),epiGiven:s.lastEpiAt!==null
