@@ -3,6 +3,7 @@
 #include "esphome/components/network/util.h"
 #include "esp_crt_bundle.h"
 #include <cstring>
+#include "esphome/core/log.h"
 namespace esphome { namespace cpr_live {
 void CPRLive::setup() {
  queue_=xQueueCreate(1,sizeof(Snapshot));
@@ -60,6 +61,9 @@ void CPRLive::message(const std::string &data) {
   if(std::string(payload["event"]|"")!="esp-state")return true;
   auto p=payload["payload"];
   if(std::string(p["room"]|"")!=room_)return true;
+  const double revision=p["revision"]|0.0;
+  if(revision<revision_)return true;
+  revision_=revision;
   Snapshot s{};
   strlcpy(s.phase,p["phase"]|"STANDBY",sizeof(s.phase));
   strlcpy(s.rhythm,p["rhythm"]|"-",sizeof(s.rhythm));
@@ -67,6 +71,7 @@ void CPRLive::message(const std::string &data) {
   s.cycle_ms=p["cycleMs"]|0;s.total_ms=p["totalMs"]|0;s.epi_ms=p["epiMs"]|0;
   s.shock=p["shock"]|0;s.epi=p["epi"]|0;s.co2=p["co2"]|-1.0f;
   s.active=p["active"]|false;s.epi_given=p["epiGiven"]|false;
+  if(!received_) ESP_LOGI("cpr_live", "Received CPR display snapshot for room %s", room_.c_str());
   xQueueOverwrite(queue_,&s);
   return true;
  });

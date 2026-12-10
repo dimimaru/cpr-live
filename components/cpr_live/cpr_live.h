@@ -29,6 +29,7 @@ class CPRLive : public Component {
   QueueHandle_t queue_{nullptr};
   Snapshot state_{};
   bool received_{false};
+  double revision_{-1};
   uint32_t received_at_{0}, heartbeat_at_{0};
 };
 }}
