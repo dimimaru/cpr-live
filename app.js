@@ -1511,6 +1511,7 @@ function espRemoteControls(s,clock) {
     add(8,!s.advancedAirway&&available("etTube"));
     add(18,s.advancedAirway&&available("etco2"));
   }
+  if(["normal","resume"].includes(stage) && s.rhythm==="PEA" && !s.peaWidth){add(19,available("peaWidth"));add(20,available("peaWidth"));}
   add(11,s.phase!=="standby"&&available("reset"));
   return {mask,stage,amioDose:amiodaroneStatus(s).dose||300};
 }
