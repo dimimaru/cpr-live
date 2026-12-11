@@ -1326,6 +1326,11 @@ function renderTvActionTimeline(s){
 
 function renderTvReportDashboard(s,clock){
   if(!tvMode)return;
+  const reportButton=document.getElementById("tvRoscReportBtn");
+  if(reportButton){
+    reportButton.hidden=s.phase!=="rosc" || !s.timeline.length;
+    reportButton.style.display=reportButton.hidden?"none":"";
+  }
   const active=s.phase==="rosc" && !!s.tvDashboard;
   document.body.classList.toggle("tv-dashboard-active",active);
   const area=document.getElementById("tvReportDashboard");
@@ -1512,11 +1517,14 @@ function espRemoteControls(s,clock) {
     add(18,s.advancedAirway&&available("etco2"));
   }
   if(["normal","resume"].includes(stage) && s.rhythm==="PEA" && !s.peaWidth){add(19,available("peaWidth"));add(20,available("peaWidth"));}
-  add(11,s.phase!=="standby"&&available("reset"));
+  if(stage==="reArrest")add(21);
+  add(11,(stage==="normal" || stage==="reArrest")&&available("reset"));
   return {mask,stage,amioDose:amiodaroneStatus(s).dose||300};
 }
 
 let espLastPublish = 0;
+let espLastSignature = "";
+let lastAutomaticPause = 0;
 function render() {
   const s=computeState();
   const clock=elapsedFor(s,Date.now());
@@ -1543,10 +1551,14 @@ function render() {
     pauseTotal:timeText(clock.pauseMs),room
   };
   // Send a compact display snapshot to the ESP receiver once per second.
-  if (connected && channel && Date.now() - espLastPublish >= 1000) {
+  const remoteControls=espRemoteControls(s,clock);
+  const remoteRevision=chronological().at(-1)?.ts||0;
+  const remoteSignature=JSON.stringify([room, remoteRevision, remoteControls.mask, remoteControls.stage]);
+  if (connected && channel && (remoteSignature!==espLastSignature || Date.now() - espLastPublish >= 1000)) {
+    espLastSignature=remoteSignature;
     espLastPublish = Date.now();
     void channel.send({type:"broadcast",event:"esp-state",payload:{
-      room,...espRemoteControls(s,clock),revision:chronological().at(-1)?.ts||0,phase:values.phase,rhythm:values.rhythm,
+      room,...remoteControls,revision:remoteRevision,phase:values.phase,rhythm:values.rhythm,
       cycleMs:currentCycle,totalMs:clock.totalMs,epiMs:clock.epiMs,
       shock:s.shock,epi:s.epi,co2:s.etco2===null?-1:s.etco2,
       active:["running","paused"].includes(s.phase),epiGiven:s.lastEpiAt!==null
@@ -1732,10 +1744,10 @@ function render() {
   renderEtco2Prompt(s);
   renderInterruption(s,clock);
   checkAlarms(s,clock);
-  // Only the active Controller initiates an automatic log entry at the end of
-  // the 2-minute cycle. Re-check phase and network guard inside handleAction.
-  if(!tvMode && connected && s.phase==="running" && (s.rhythm!=="—" || s.ecgPending) &&
-     !s.shockFlow && clock.cycleMs>=TWO_MIN && !pendingActions.has("pause")){
+  if (connected && s.phase==="running" && (s.rhythm!=="—" || s.ecgPending) &&
+      !s.shockFlow && clock.cycleMs>=TWO_MIN && !pendingActions.has("pause") &&
+      Date.now()-lastAutomaticPause>=1000) {
+    lastAutomaticPause=Date.now();
     void handleAction("pause","cycle");
   }
   if(!tvMode){
@@ -1791,8 +1803,10 @@ function requestSync() {
     .catch(err=>console.warn("Sync request",err));
 }
 async function handleAction(type,value) {
-  if (!connected || tvMode)return;
+  const automaticCycle=type==="pause" && value==="cycle";
+  if (!connected || (tvMode && !automaticCycle))return;
   const s=computeState();
+  if(automaticCycle && (s.cycleAnchor===null || elapsedFor(s,Date.now()).cycleMs<TWO_MIN || s.shockFlow))return;
   if (type==="start" && !["standby","rosc"].includes(s.phase))return;
   if (type==="display" && (s.phase!=="rosc" || !["dashboard","monitor"].includes(value)))return;
   if (type==="pause" && s.phase!=="running")return;
@@ -1822,7 +1836,7 @@ async function handleAction(type,value) {
       s.lastRhythmEventId===s.lastShockRhythmEventId ||
       actionCooldownRemaining(s,"shock",Date.now())>0)return;
   }
-  if(type!=="shock" && actionCooldownRemaining(s,type,Date.now(),value)>0)return;
+  if(!automaticCycle && type!=="shock" && actionCooldownRemaining(s,type,Date.now(),value)>0)return;
   if(type==="epi" && nextMedication(s,elapsedFor(s,Date.now()))!=="epi")return;
   if(type==="amio" && nextMedication(s,elapsedFor(s,Date.now()))!=="amio")return;
   if(pendingActions.has(type))return;
@@ -1840,7 +1854,10 @@ async function handleAction(type,value) {
     value=next;
   }
   const submittedDraftKey=causeDraftKey;
-  const e={id:DEVICE_ID+"-"+(++sequence),type,ts:Date.now(),seq:sequence,value};
+  const nextSequence=++sequence;
+  const e=automaticCycle
+    ? {id:"auto-cycle-"+s.cycleAnchor+"-"+s.sessionId.slice(-65),type,ts:s.cycleAnchor+TWO_MIN,seq:1,value}
+    : {id:DEVICE_ID+"-"+nextSequence,type,ts:Date.now(),seq:nextSequence,value};
   pendingActions.add(type); // Lock synchronously before network await.
   if(type==="shock")pendingShock=true;
   render();
@@ -1862,6 +1879,7 @@ async function handleAction(type,value) {
       render();
     }
   } catch(err) {
+    if(automaticCycle){console.warn("Cycle transition",err);return;}
     alert("ส่งคำสั่งไม่สำเร็จ กรุณาตรวจการเชื่อมต่อ: "+err.message);
     status("offline");
   } finally {
@@ -2119,15 +2137,14 @@ function buildReportElement(s){
     "font-size:9px;color:#9a4350;border-top:1px solid #d5dde5;padding-top:3mm;margin-top:6mm;"));
   return root;
 }
-async function exportTimelinePDF(){
-  if(tvMode)return;
+async function exportTimelinePDF(event){
   const s=computeState();
   if(!s.timeline.length){
     alert("ยังไม่มี Timeline ให้สร้างรายงาน กรุณาเริ่ม CPR ก่อน");
     return;
   }
-  const button=document.getElementById("exportPdfBtn");
-  if(button.disabled)return;
+  const button=event?.currentTarget || document.getElementById("exportPdfBtn");
+  if(!button || button.disabled)return;
   button.disabled=true;
   const oldText=button.textContent;
   button.textContent="กำลังสร้าง PDF…";
@@ -2326,6 +2343,7 @@ window.addEventListener("online",()=>{
   if(supabase && connected)requestSync();
   if(tvMode)initTVAudio();
 });
+document.getElementById("tvRoscReportBtn")?.addEventListener("click",exportTimelinePDF);
 setInterval(render,250);
 render();
 const url=String(cfg.supabaseUrl||"").trim();
