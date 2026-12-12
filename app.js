@@ -1505,7 +1505,6 @@ function espRemoteControls(s,clock) {
     add(3,available("rosc"));add(10,!s.leadsAttached&&s.phase==="paused"&&available("leadWait"));
   }
   if(stage==="decision")add(4,available("charge"));
-  if(stage==="decision" || stage==="charging")add(5,available("clear"));
   if(["decision","charging","shock"].includes(stage))add(6,!pendingShock&&SHOCKABLE_RHYTHMS.has(s.rhythm)&&s.lastRhythmEventId!==s.lastShockRhythmEventId&&available("shock"));
   if(stage==="resume")add(12,available("resume"));
   if(stage==="normal"){
@@ -1515,6 +1514,8 @@ function espRemoteControls(s,clock) {
     add(9,medication==="amio"&&available("amio"));
     add(8,!s.advancedAirway&&available("etTube"));
     add(18,s.advancedAirway&&available("etco2"));
+    add(22,s.advancedAirway&&available("tubeDetails"));
+    add(23);
   }
   if(["normal","resume"].includes(stage) && s.rhythm==="PEA" && !s.peaWidth){add(19,available("peaWidth"));add(20,available("peaWidth"));}
   if(stage==="reArrest")add(21);
