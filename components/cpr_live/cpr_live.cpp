@@ -22,10 +22,13 @@ bool CPRLive::send_action(const std::string &type, const std::string &value) {
  std::string action=type;
  std::string command_value=value;
  if(action=="amio_next"){action="amio";command_value=std::to_string(state_.amio_dose);}
- const std::pair<const char*,int> allowed[]={{"start",0},{"pause_resume",1},{"rosc",3},{"charge",4},{"clear",5},{"shock",6},{"epi",7},{"etTube",8},{"amio_next",9},{"leadWait",10},{"reset",11},{"resume",12},{"etco2",18}};
+ const std::pair<const char*,int> allowed[]={{"start",0},{"pause_resume",1},{"rosc",3},{"charge",4},{"clear",5},{"shock",6},{"epi",7},{"etTube",8},{"amio_next",9},{"leadWait",10},{"reset",11},{"resume",12},{"etco2",18},{"tubeDetails",22},{"adjunct",23},{"procedure",23},{"finding",23}};
  for(const auto &item:allowed)if(type==item.first && !(state_.controls&(1U<<item.second)))return false;
  if(type=="rhythm" && !(state_.controls&(1U<<14)))return false;
  if(action=="pause_resume")action=std::string(state_.phase)=="CPR PAUSED"?"resume":"pause";
+ int size_half=0, depth=0;
+ if (action=="tubeDetails" && (sscanf(value.c_str(),"%d,%d",&size_half,&depth)!=2 ||
+     size_half<12 || size_half>17 || depth<18 || depth>28))return false;
  auto packet=json::build_json([&](JsonObject root) {
   root["topic"]="realtime:cpr-demo-"+room_;
   root["event"]="broadcast";root["ref"]=std::to_string(seq);
@@ -35,6 +38,11 @@ bool CPRLive::send_action(const std::string &type, const std::string &value) {
   p["id"]="work-one-"+std::to_string(stamp)+"-"+std::to_string(seq);
   p["type"]=action;p["ts"]=stamp;p["seq"]=seq;
   if(action=="etco2" || action=="amio") p["value"]=atoi(command_value.c_str());
+  else if(action=="tubeDetails"){
+   auto details=p["value"].to<JsonObject>();
+   details["size"]=size_half/2.0f;
+   details["depth"]=depth;
+  }
   else if(action=="metro")p["value"]=value=="true";
   else if(value.empty())p["value"]=nullptr;
   else p["value"]=value;
